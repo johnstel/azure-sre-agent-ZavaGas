@@ -1,0 +1,53 @@
+name: Repository CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gates:
+    name: quality-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install Mission Control dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+        working-directory: tools/mission-control
+
+      - name: Run Mission Control tests
+        run: npm test
+        working-directory: tools/mission-control
+
+      - name: Run focused PowerShell regression tests
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.0
+          $config = New-PesterConfiguration
+          $config.Run.Path = @(
+            'scripts/tests/audit-brand-policy.tests.ps1', 'scripts/tests/brand-slug-consistency.tests.ps1',
+            'scripts/tests/validate-domain-terminology.tests.ps1', 'scripts/tests/no-hardcoded-pwd.tests.ps1'
+          )
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
+
+      - name: Audit tracked brand policy
+        run: pwsh -NoLogo -NoProfile -File scripts/audit-brand-policy.ps1 -RepoRoot . -OutputFormat Json
+
+      - name: Validate domain terminology
+        run: pwsh -NoLogo -NoProfile -File scripts/validate-domain-terminology.ps1

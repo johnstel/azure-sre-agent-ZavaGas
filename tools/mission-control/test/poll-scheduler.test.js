@@ -67,16 +67,24 @@ test('createPoller.isInFlight() reflects whether a tick is currently running', a
   const tickStarted = new Promise((resolve) => { resolveTick = resolve; });
   let releaseTick;
   const releaseGate = new Promise((resolve) => { releaseTick = resolve; });
+  const scheduledCallbacks = [];
 
   const poller = createPoller(async () => {
     resolveTick();
     await releaseGate;
-  }, 5);
+  }, 5, {
+    setTimeout(callback) {
+      scheduledCallbacks.push(callback);
+      return { unref() {} };
+    },
+    clearTimeout() {},
+  });
 
+  const firstTick = scheduledCallbacks.shift()();
   await tickStarted;
   assert.equal(poller.isInFlight(), true);
   releaseTick();
-  await wait(10);
+  await firstTick;
   assert.equal(poller.isInFlight(), false);
   poller.stop();
 });
